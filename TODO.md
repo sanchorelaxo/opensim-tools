@@ -6,17 +6,18 @@ Known issues and planned improvements for the opensim-tools project.
 
 ### master-controller.lsl
 
-- [ ] **Animation permission race**: `playAnimHTTP()` calls `llRequestPermissions()` then immediately tries `llStartAnimation()` without waiting for the `run_time_permissions` event. Needs a pending-animation queue pattern.
-- [ ] **Gesture handler**: `playGestureHTTP()` fires `llStartAnimation()` without permission checks. Gestures should trigger via `llStartAnimation` only after the permission grant event fires.
+- [x] **Animation permission race** (2026-05-12): `playAnim()`/`playAnimHTTP()` now queue action via `gPendingQueue` and defer `llStartAnimation()` to `processPendingQueue()` called from `run_time_permissions`. `playGestureHTTP()` adopts same queue pattern.
+- [x] **Gesture handler** (2026-05-12): `playGestureHTTP()` now requests `PERMISSION_TRIGGER_ANIMATION` and queues gesture start via `processPendingQueue()` after permission grant.
 - [ ] **Texture command reconsideration**: `llSetTexture(ALL_SIDES)` only affects the HUD prim itself. If the intent is to texture rezzed objects, implement a linked-message protocol or `llSetLinkTexture` targeting rezzed children.
 - [ ] **Inventory auto-population**: The prim's inventory needs to actually contain matching items (animations, gestures, clothing, body parts) for HTTP commands to work. Consider an IAR-based setup script.
 - [ ] **Clothing attachment point**: Currently hardcoded to `ATTACHMENT_KEY = 7` (HUD_BACK). Body clothing should use body attachment points (CHEST=1, etc.). May need per-item or per-category attachment point mapping.
 - [ ] **`wear`/`bodypart` use `osForceAttachToAvatarFromInventory`** — verify this works in YEngine. Fallback to `osForceAttachToAvatarFromInventory()` with per-item attachment point if needed.
-- [ ] **Error handling**: Most commands return "OK" even when items aren't found. Distinguish between "command accepted" and "action succeeded" responses.
+- [x] **Error handling** (2026-05-12): HTTP action functions now return status strings (`"OK: ..."` or `"ERR: ..."`). `playAnimHTTP`, `playGestureHTTP`, `setTextureHTTP`, `wearClothingHTTP`, `wearBodyPartHTTP`, `applyParticlePreset` all return proper error messages.
+- [x] **Missing particle presets** (2026-05-12): Added 6 new presets — star, cloud, rain, snow, leaf, dust. Total: 13 presets. Updated `showParticleMenu` to 2-page paginated dialog. Fixed `handleAudioSubMenu` to also process particle preset names and pagination buttons. Updated `remote-http-test.py` PARTICLES list.
 
 ### remote-http-test.py
 
-- [ ] Add `--list` flag to query available inventory from the script before running tests
+- [x] Add `--list` flag (2026-05-12): `python3 remote-http-test.py --list [url]` sends "list" command and displays inventory, then exits.
 - [ ] Support dynamic URL discovery (query running scripts for their HTTP URLs)
 - [ ] Add retry logic for transient failures
 - [ ] Output OpenSim log grep results inline for correlation

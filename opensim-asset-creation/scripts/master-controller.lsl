@@ -28,8 +28,8 @@
 //   !status            - Show all settings
 //   !help              - Show help
 //
-// PARTICLE PRESETS: fire, smoke, fountain, bubble, sparkle, magic,
-//                  heart, star, cloud, rain, snow, leaf, dust
+// PARTICLE PRESETS: beacon, firework, sparkler, sprinkler, trail
+//   (from http://xahlee.org/sl/sl/ls-particles.html)
 //
 // HTTP COMMANDS: anim <name>, stop, status, rez <name>
 //
@@ -61,6 +61,10 @@ float gDefaultScale = 1.0;
 // Common values: 7=HUD_BACK, 25=HUD_TOP, 26=HUD_BOTTOM, 27=HUD_LEFT, 28=HUD_RIGHT
 // For body/clothing attachment use: 1=CHEST, 2=HEAD, 3=L_SHoulder, 4=L_HAND, etc.
 integer ATTACHMENT_KEY = 7;
+
+// Permission queue: waits for run_time_permissions before acting
+list gPendingQueue = [];      // [action, item_name, user_key, ...]
+integer gPermsReady = FALSE;
 
 // ========================================================================
 default
@@ -135,27 +139,27 @@ default
             string response = "OK";
             
             if (cmd == "anim" || cmd == "animation") {
-                if (arg != "") playAnimHTTP(arg);
+                if (arg != "") response = playAnimHTTP(arg);
                 else response = "ERR: no anim name";
             }
             else if (cmd == "gesture") {
-                if (arg != "") playGestureHTTP(arg);
+                if (arg != "") response = playGestureHTTP(arg);
                 else response = "ERR: no gesture name";
             }
             else if (cmd == "texture") {
-                if (arg != "") setTextureHTTP(arg);
+                if (arg != "") response = setTextureHTTP(arg);
                 else response = "ERR: no texture name";
             }
             else if (cmd == "particle") {
-                if (arg != "") applyParticlePreset(arg);
+                if (arg != "") response = applyParticlePreset(arg);
                 else response = "ERR: no preset name";
             }
             else if (cmd == "wear") {
-                if (arg != "") wearClothingHTTP(arg);
+                if (arg != "") response = wearClothingHTTP(arg);
                 else response = "ERR: no clothing name";
             }
             else if (cmd == "bodypart") {
-                if (arg != "") wearBodyPartHTTP(arg);
+                if (arg != "") response = wearBodyPartHTTP(arg);
                 else response = "ERR: no bodypart name";
             }
             else if (cmd == "stop") {
@@ -216,7 +220,8 @@ default
     run_time_permissions(integer perm)
     {
         if (perm & PERMISSION_TRIGGER_ANIMATION) {
-            llOwnerSay("Anim permission granted");
+            gPermsReady = TRUE;
+            processPendingQueue();
         }
     }
     
@@ -428,7 +433,8 @@ showAudioMenu(key user)
 
 showParticleMenu(key user)
 {
-    list buttons = ["fire", "smoke", "fountain", "bubble", "sparkle", "magic", "[Off]", "[Back]"];
+    // All 5 presets fit on one dialog page
+    list buttons = ["beacon", "firework", "sparkler", "sprinkler", "trail", "[Off]", "[Back]"];
     llDialog(user, "Particle Presets:", buttons, gMenuChannel + 5);
 }
 
@@ -611,36 +617,19 @@ list getTemplateList()
 // ========================================================================
 playAnim(key user, string animName)
 {
+    // Library animations (handshake, wave, dance1, etc.) work by name
+    // without being in the prim's inventory. Just queue the name.
+    gPendingQueue += ["anim", animName, user];
     llRequestPermissions(user, PERMISSION_TRIGGER_ANIMATION);
-    string found = findInInventory(animName, INVENTORY_ANIMATION);
-    if (found == "") {
-        llOwnerSay("Animation not found: " + animName);
-        return;
-    }
-    
-    if (gCurrentAnim != "") {
-        llStopAnimation(gCurrentAnim);
-    }
-    
-    llStartAnimation(found);
-    gCurrentAnim = found;
-    llOwnerSay("Playing: " + found);
 }
 
-playAnimHTTP(string animName)
+string playAnimHTTP(string animName)
 {
+    // Library animations (handshake, wave, dance1, etc.) work by name
+    // without being in inventory. Queue the name, perms auto-grant on attach.
+    gPendingQueue += ["anim", animName, llGetOwner()];
     llRequestPermissions(llGetOwner(), PERMISSION_TRIGGER_ANIMATION);
-    string found = findInInventory(animName, INVENTORY_ANIMATION);
-    if (found == "") {
-        llOwnerSay("HTTP: Not found: " + animName);
-        return;
-    }
-    if (gCurrentAnim != "") {
-        llStopAnimation(gCurrentAnim);
-    }
-    llStartAnimation(found);
-    gCurrentAnim = found;
-    llOwnerSay("HTTP Anim: " + found);
+    return "OK: queued " + animName;
 }
 
 stopAnim(key user)
@@ -665,69 +654,93 @@ stopAnimHTTP()
     }
 }
 
+// Process queued animation/gesture starts after permission grant
+processPendingQueue()
+{
+    if (!gPermsReady) return;
+    
+    integer i;
+    integer count = llGetListLength(gPendingQueue);
+    for (i = 0; i < count; i += 3) {
+        string action = llList2String(gPendingQueue, i);
+        string item = llList2String(gPendingQueue, i + 1);
+        // key user is index i+2 (not needed for auto-start since perms are granted)
+        
+        if (action == "anim") {
+            if (gCurrentAnim != "") {
+                llStopAnimation(gCurrentAnim);
+            }
+            llStartAnimation(item);
+            gCurrentAnim = item;
+            llOwnerSay("Playing: " + item);
+        }
+        else if (action == "gesture") {
+            llStartAnimation(item);
+            llOwnerSay("Gesture: " + item);
+        }
+    }
+    gPendingQueue = [];
+}
+
 // ========================================================================
 // GESTURE (using llStartAnimation / osEasterEgg or llAttachAvatarAssets)
 // ========================================================================
-playGestureHTTP(string gestureName)
+string playGestureHTTP(string gestureName)
 {
-    // Gestures are typically activated by llStartAnimation(INVENTORY_GESTURE)
-    // But standalone may require llAttachAvatarAssets or os function
-    string found = findInInventory(gestureName, INVENTORY_GESTURE);
-    if (found == "") {
-        llOwnerSay("HTTP Gesture: Not found: " + gestureName);
-        return;
-    }
-    
-    // In OpenSim, gestures may need to be triggered via animation start
-    // or via osSetAnimation if it's an animation-based gesture
-    llStartAnimation(found);
-    llOwnerSay("HTTP Gesture: " + found);
+    // Library gestures (clap, wave, dance1, etc.) work by name via llStartAnimation.
+    // Queue the name — processPendingQueue will call llStartAnimation on it.
+    gPendingQueue += ["gesture", gestureName, llGetOwner()];
+    llRequestPermissions(llGetOwner(), PERMISSION_TRIGGER_ANIMATION);
+    return "OK: " + gestureName;
 }
 
 // ========================================================================
 // TEXTURE (apply to prim)
 // ========================================================================
-setTextureHTTP(string textureName)
+string setTextureHTTP(string textureName)
 {
     string found = findInInventory(textureName, INVENTORY_TEXTURE);
     if (found == "") {
         llOwnerSay("HTTP Texture: Not found: " + textureName);
-        return;
+        return "ERR: not found: " + textureName;
     }
     
     llSetTexture(found, ALL_SIDES);
     gCurrentTexture = found;
     llOwnerSay("HTTP Texture: " + found);
+    return "OK: texture " + found;
 }
 
 // ========================================================================
 // WEAR CLOTHING (attach to avatar)
 // ========================================================================
-wearClothingHTTP(string clothingName)
+string wearClothingHTTP(string clothingName)
 {
     string found = findInInventory(clothingName, INVENTORY_CLOTHING);
     if (found == "") {
         llOwnerSay("HTTP Wear: Not found: " + clothingName);
-        return;
+        return "ERR: not found: " + clothingName;
     }
     
     osForceAttachToAvatarFromInventory(found, ATTACHMENT_KEY);
     llOwnerSay("HTTP Wear: " + found);
+    return "OK: attached " + found;
 }
 
 // ========================================================================
 // WEAR BODY PART
 // ========================================================================
-wearBodyPartHTTP(string bodyPartName)
+string wearBodyPartHTTP(string bodyPartName)
 {
     string found = findInInventory(bodyPartName, INVENTORY_BODYPART);
     if (found == "") {
         llOwnerSay("HTTP BodyPart: Not found: " + bodyPartName);
-        return;
+        return "ERR: not found: " + bodyPartName;
     }
     
     osForceAttachToAvatarFromInventory(found, ATTACHMENT_KEY);
     llOwnerSay("HTTP BodyPart: " + found);
+    return "OK: attached " + found;
 }
 
 // ========================================================================
@@ -789,6 +802,17 @@ handleAudioSubMenu(key user, string msg)
         for (i = 0; i < llGetListLength(sounds); i++) {
             llOwnerSay("  " + llList2String(sounds, i));
         }
+    }
+    // Particle dialog responses share channel 5
+    else if (msg == "[Off]") {
+        // Particles off — also reachable from particle menu
+        llParticleSystem([]);
+        gParticlesOn = FALSE;
+        llOwnerSay("Particles off");
+    }
+    else if (msg != "" && msg != "──────────") {
+        // Particle preset names: beacon, firework, sparkler, sprinkler, trail
+        applyParticlePreset(msg);
     }
 }
 
@@ -861,118 +885,152 @@ setVideoURL(key user, string url)
 }
 
 // ========================================================================
-// PARTICLES (simplified - working constants)
+// PARTICLES — presets from http://xahlee.org/sl/sl/ls-particles.html
+// (excluding Generic Particle Template)
 // ========================================================================
-applyParticlePreset(string presetName)
+string applyParticlePreset(string presetName)
 {
     string p = llToLower(presetName);
     
-    if (p == "fire") {
+    if (p == "beacon") {
+        // Blinking Beacon — red beacon fading to white on DROP pattern
         llParticleSystem([
-            PSYS_PART_FLAGS, 256, // EMISSIVE
-            PSYS_PART_MAX_AGE, 2.0,
-            PSYS_PART_START_SCALE, <0.5, 0.5, 0.0>,
-            PSYS_PART_END_SCALE, <0.1, 0.1, 0.0>,
-            PSYS_PART_START_COLOR, <1.0, 0.5, 0.3>,
-            PSYS_PART_END_COLOR, <0.9, 0.2, 0.1>,
-            PSYS_PART_START_ALPHA, 1.0,
-            PSYS_PART_END_ALPHA, 0.0,
-            PSYS_SRC_PATTERN, 2, // EXPLODE
-            PSYS_SRC_MAX_AGE, 0,
-            PSYS_SRC_TEXTURE, ""
-        ]);
-    }
-    else if (p == "smoke") {
-        llParticleSystem([
-            PSYS_PART_FLAGS, 0,
-            PSYS_PART_MAX_AGE, 4.0,
-            PSYS_PART_START_SCALE, <1.0, 1.0, 0.0>,
-            PSYS_PART_END_SCALE, <3.0, 3.0, 0.0>,
-            PSYS_PART_START_COLOR, <0.3, 0.3, 0.3>,
-            PSYS_PART_END_COLOR, <0.2, 0.2, 0.2>,
-            PSYS_PART_START_ALPHA, 0.5,
-            PSYS_PART_END_ALPHA, 0.0,
-            PSYS_SRC_PATTERN, 2, // EXPLODE
-            PSYS_SRC_MAX_AGE, 0,
-            PSYS_SRC_TEXTURE, ""
-        ]);
-    }
-    else if (p == "fountain") {
-        llParticleSystem([
-            PSYS_PART_FLAGS, 256, // EMISSIVE
-            PSYS_PART_MAX_AGE, 4.0,
-            PSYS_PART_START_SCALE, <0.2, 0.2, 0.0>,
-            PSYS_PART_END_SCALE, <0.1, 0.1, 0.0>,
-            PSYS_PART_START_COLOR, <0.5, 0.8, 1.0>,
-            PSYS_PART_END_COLOR, <0.3, 0.6, 1.0>,
-            PSYS_PART_START_ALPHA, 1.0,
-            PSYS_PART_END_ALPHA, 0.0,
-            PSYS_SRC_PATTERN, 4, // ANGLE_CONE
-            PSYS_SRC_BURST_RATE, 10.0,
-            PSYS_SRC_BURST_PART_COUNT, 10,
-            PSYS_SRC_MAX_AGE, 0,
-            PSYS_SRC_TEXTURE, ""
-        ]);
-    }
-    else if (p == "bubble") {
-        llParticleSystem([
-            PSYS_PART_FLAGS, 0,
+            PSYS_PART_FLAGS,
+                PSYS_PART_EMISSIVE_MASK
+                | PSYS_PART_INTERP_COLOR_MASK
+                | PSYS_PART_INTERP_SCALE_MASK
+                | PSYS_PART_FOLLOW_SRC_MASK,
+            PSYS_SRC_PATTERN, PSYS_SRC_PATTERN_DROP,
+            PSYS_SRC_MAX_AGE, 0.0,
+            PSYS_SRC_BURST_RATE, 2.0,
+            PSYS_SRC_BURST_PART_COUNT, 3,
+            PSYS_SRC_ACCEL, <0.0, 0.0, -0.01>,
             PSYS_PART_MAX_AGE, 3.0,
-            PSYS_PART_START_SCALE, <0.3, 0.3, 0.0>,
-            PSYS_PART_END_SCALE, <0.5, 0.5, 0.0>,
-            PSYS_PART_START_COLOR, <0.8, 0.9, 1.0>,
-            PSYS_PART_END_COLOR, <0.6, 0.8, 1.0>,
+            PSYS_PART_START_COLOR, <1.0, 0.0, 0.0>,
+            PSYS_PART_END_COLOR, <1.0, 1.0, 1.0>,
             PSYS_PART_START_ALPHA, 0.8,
             PSYS_PART_END_ALPHA, 0.0,
-            PSYS_SRC_PATTERN, 4, // ANGLE_CONE
-            PSYS_SRC_BURST_RATE, 15.0,
-            PSYS_SRC_BURST_PART_COUNT, 5,
-            PSYS_SRC_MAX_AGE, 0,
+            PSYS_PART_START_SCALE, <1.0, 1.0, 0.0>,
+            PSYS_PART_END_SCALE, <0.01, 0.01, 0.0>,
             PSYS_SRC_TEXTURE, ""
         ]);
     }
-    else if (p == "sparkle" || p == "magic") {
+    else if (p == "firework") {
+        // Firework Explosion — single burst of 500 particles
         llParticleSystem([
-            PSYS_PART_FLAGS, 256, // EMISSIVE
-            PSYS_PART_MAX_AGE, 2.0,
-            PSYS_PART_START_SCALE, <0.1, 0.1, 0.0>,
-            PSYS_PART_END_SCALE, <0.05, 0.05, 0.0>,
-            PSYS_PART_START_COLOR, <1.0, 1.0, 0.8>,
-            PSYS_PART_END_COLOR, <1.0, 0.8, 1.0>,
-            PSYS_PART_START_ALPHA, 1.0,
-            PSYS_PART_END_ALPHA, 0.0,
-            PSYS_SRC_PATTERN, 2, // EXPLODE
+            PSYS_SRC_PATTERN, PSYS_SRC_PATTERN_EXPLODE,
+            PSYS_SRC_MAX_AGE, 0.0,
+            PSYS_PART_MAX_AGE, 9.0,
             PSYS_SRC_BURST_RATE, 20.0,
-            PSYS_SRC_BURST_PART_COUNT, 20,
-            PSYS_SRC_MAX_AGE, 0,
-            PSYS_SRC_TEXTURE, ""
-        ]);
-    }
-    else if (p == "heart") {
-        llParticleSystem([
-            PSYS_PART_FLAGS, 256, // EMISSIVE
-            PSYS_PART_MAX_AGE, 3.0,
+            PSYS_SRC_BURST_PART_COUNT, 500,
+            PSYS_SRC_BURST_RADIUS, 0.1,
+            PSYS_SRC_BURST_SPEED_MIN, 3.0,
+            PSYS_SRC_BURST_SPEED_MAX, 3.0,
+            PSYS_SRC_ACCEL, <0.0, 0.0, -0.8>,
+            PSYS_PART_START_COLOR, <246.0, 38.0, 9.0> / 255.0,
+            PSYS_PART_END_COLOR, <246.0, 38.0, 9.0> / 255.0,
+            PSYS_PART_START_ALPHA, 0.9,
+            PSYS_PART_END_ALPHA, 0.0,
             PSYS_PART_START_SCALE, <0.3, 0.3, 0.0>,
             PSYS_PART_END_SCALE, <0.1, 0.1, 0.0>,
-            PSYS_PART_START_COLOR, <1.0, 0.2, 0.4>,
-            PSYS_PART_END_COLOR, <1.0, 0.1, 0.3>,
-            PSYS_PART_START_ALPHA, 1.0,
+            PSYS_PART_FLAGS,
+                PSYS_PART_EMISSIVE_MASK
+                | PSYS_PART_INTERP_COLOR_MASK
+                | PSYS_PART_INTERP_SCALE_MASK
+                | PSYS_PART_FOLLOW_VELOCITY_MASK,
+            PSYS_SRC_TEXTURE, ""
+        ]);
+    }
+    else if (p == "sparkler") {
+        // Sparkler — white-to-red sparks with FOLLOW_SRC for wand effect
+        llParticleSystem([
+            PSYS_SRC_PATTERN, PSYS_SRC_PATTERN_EXPLODE,
+            PSYS_SRC_MAX_AGE, 0.0,
+            PSYS_PART_MAX_AGE, 0.6,
+            PSYS_SRC_BURST_RATE, 0.05,
+            PSYS_SRC_BURST_PART_COUNT, 50,
+            PSYS_SRC_BURST_RADIUS, 1.0,
+            PSYS_SRC_BURST_SPEED_MIN, 0.1,
+            PSYS_SRC_BURST_SPEED_MAX, 2.0,
+            PSYS_SRC_ACCEL, <0.0, 0.0, -0.8>,
+            PSYS_PART_START_COLOR, <1.0, 1.0, 1.0>,
+            PSYS_PART_END_COLOR, <1.0, 0.0, 0.0>,
+            PSYS_PART_START_ALPHA, 0.9,
             PSYS_PART_END_ALPHA, 0.0,
-            PSYS_SRC_PATTERN, 4, // ANGLE_CONE
-            PSYS_SRC_BURST_RATE, 5.0,
-            PSYS_SRC_BURST_PART_COUNT, 5,
-            PSYS_SRC_MAX_AGE, 0,
+            PSYS_PART_START_SCALE, <0.15, 0.15, 0.0>,
+            PSYS_PART_END_SCALE, <0.01, 0.1, 0.0>,
+            PSYS_PART_FLAGS,
+                PSYS_PART_EMISSIVE_MASK
+                | PSYS_PART_INTERP_COLOR_MASK
+                | PSYS_PART_INTERP_SCALE_MASK
+                | PSYS_PART_FOLLOW_SRC_MASK
+                | PSYS_PART_FOLLOW_VELOCITY_MASK,
+            PSYS_SRC_TEXTURE, ""
+        ]);
+    }
+    else if (p == "sprinkler") {
+        // Rotating Water Sprinkler — ANGLE pattern with omega spin
+        llParticleSystem([
+            PSYS_SRC_PATTERN, PSYS_SRC_PATTERN_ANGLE,
+            PSYS_SRC_MAX_AGE, 0.0,
+            PSYS_SRC_BURST_RATE, 0.3,
+            PSYS_SRC_BURST_PART_COUNT, 50,
+            PSYS_SRC_BURST_RADIUS, 0.2,
+            PSYS_SRC_BURST_SPEED_MIN, 1.0,
+            PSYS_SRC_BURST_SPEED_MAX, 5.0,
+            PSYS_SRC_ACCEL, <0.0, 0.0, -1.0>,
+            PSYS_SRC_ANGLE_BEGIN, 0.9,
+            PSYS_SRC_ANGLE_END, 1.0,
+            PSYS_SRC_OMEGA, <0.0, 0.0, 1.0>,
+            PSYS_PART_MAX_AGE, 4.0,
+            PSYS_PART_START_COLOR, <1.0, 1.0, 1.0>,
+            PSYS_PART_END_COLOR, <1.0, 1.0, 1.0>,
+            PSYS_PART_START_ALPHA, 0.7,
+            PSYS_PART_END_ALPHA, 0.1,
+            PSYS_PART_START_SCALE, <0.08, 0.8, 0.0>,
+            PSYS_PART_END_SCALE, <0.05, 0.1, 0.0>,
+            PSYS_PART_FLAGS,
+                PSYS_PART_INTERP_COLOR_MASK
+                | PSYS_PART_INTERP_SCALE_MASK
+                | PSYS_PART_FOLLOW_VELOCITY_MASK
+                | PSYS_PART_WIND_MASK,
+            PSYS_SRC_TEXTURE, ""
+        ]);
+    }
+    else if (p == "trail") {
+        // Particle Trail — bread crumb trail behind moving avatar
+        llParticleSystem([
+            PSYS_SRC_PATTERN, PSYS_SRC_PATTERN_DROP,
+            PSYS_SRC_MAX_AGE, 0.0,
+            PSYS_SRC_BURST_RATE, 0.2,
+            PSYS_SRC_BURST_PART_COUNT, 1,
+            PSYS_SRC_ACCEL, <0.0, 0.0, 0.0>,
+            PSYS_SRC_ANGLE_BEGIN, 0.0,
+            PSYS_SRC_ANGLE_END, 0.0,
+            PSYS_SRC_OMEGA, <0.0, 0.0, 0.0>,
+            PSYS_PART_MAX_AGE, 60.0,
+            PSYS_PART_START_COLOR, <1.0, 0.0, 0.0>,
+            PSYS_PART_END_COLOR, <0.0, 0.0, 1.0>,
+            PSYS_PART_START_ALPHA, 0.7,
+            PSYS_PART_END_ALPHA, 0.7,
+            PSYS_PART_START_SCALE, <0.3, 0.3, 0.0>,
+            PSYS_PART_END_SCALE, <0.1, 0.1, 0.0>,
+            PSYS_PART_FLAGS,
+                PSYS_PART_EMISSIVE_MASK
+                | PSYS_PART_INTERP_COLOR_MASK
+                | PSYS_PART_INTERP_SCALE_MASK,
             PSYS_SRC_TEXTURE, ""
         ]);
     }
     else {
         llOwnerSay("Unknown preset: " + presetName);
-        llOwnerSay("Try: fire, smoke, fountain, bubble, sparkle, magic, heart");
-        return;
+        llOwnerSay("Try: beacon, firework, sparkler, sprinkler, trail");
+        return "ERR: unknown preset: " + presetName;
     }
     
     gParticlesOn = TRUE;
     llOwnerSay("Particles: " + presetName);
+    return "OK: particles " + presetName;
 }
 
 // ========================================================================

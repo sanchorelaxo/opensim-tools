@@ -17,8 +17,8 @@ CONTROLLER_URL = ""  # Set via command line or interactively
 PAUSE_BETWEEN_TYPES = 12  # seconds
 PAUSE_BETWEEN_ITEMS = 2   # seconds between items within a type
 
-# Particle presets (hardcoded in master-controller.lsl)
-PARTICLES = ["smoke", "fire", "fountain", "bubble", "sparkle", "magic", "heart"]
+# Particle presets (from http://xahlee.org/sl/sl/ls-particles.html)
+PARTICLES = ["beacon", "firework", "sparkler", "sprinkler", "trail"]
 
 # Sample items to test - master-controller should find these in Library
 # Using only confirmed items from the inventory XML files
@@ -65,12 +65,31 @@ def send_command(url, cmd, arg="", callback=""):
             data["cb"] = callback
         
         resp = requests.post(url, data=data, timeout=10)
-        text = resp.text.strip()[:100] if resp.text else ""
+        text = resp.text.strip()[:500] if resp.text else ""
         print(f"  [OK] {cmd} '{arg}' -> {resp.status_code} {text}")
         return True
     except Exception as e:
         print(f"  [FAIL] {cmd} '{arg}' -> {e}")
         return False
+
+
+def query_inventory(url):
+    """Send 'list' command and display available inventory"""
+    print(f"\n{'='*60}")
+    print("QUERYING CONTROLLER INVENTORY")
+    print(f"{'='*60}")
+    
+    if not url:
+        print("[SKIP] No URL configured")
+        return
+    
+    try:
+        resp = requests.post(url, data={"cmd": "list"}, timeout=10)
+        text = resp.text.strip()
+        print(f"Status: {resp.status_code}")
+        print(f"Inventory:\n{text}")
+    except Exception as e:
+        print(f"[FAIL] Could not reach controller: {e}")
 
 
 def test_type(url, name, items, cmd_prefix=""):
@@ -107,17 +126,31 @@ def interactive_mode():
 def main():
     global CONTROLLER_URL
     
+    list_only = False
+    
     # Parse command line args
     if len(sys.argv) > 1:
         if sys.argv[1] == "--help":
-            print("Usage: python3 remote-http-test.py [controller_url]")
+            print("Usage: python3 remote-http-test.py [--list] [controller_url]")
             print("\nTests OpenSim master-controller.lsl via HTTP.")
             print("12-second pauses between asset types.")
+            print("\nOptions:")
+            print("  --list    Query controller inventory first, then exit")
             print("\nExamples:")
             print("  python3 remote-http-test.py http://127.0.0.1:9000/lslhttp/abc123")
+            print("  python3 remote-http-test.py --list")
             print("  python3 remote-http-test.py  # interactive mode")
             sys.exit(0)
-        CONTROLLER_URL = sys.argv[1]
+        
+        # Check for --list flag
+        arg_idx = 1
+        if sys.argv[arg_idx] == "--list":
+            list_only = True
+            arg_idx += 1
+        
+        # Remaining args: optional URL
+        if arg_idx < len(sys.argv):
+            CONTROLLER_URL = sys.argv[arg_idx]
     
     if not CONTROLLER_URL:
         interactive_mode()
@@ -130,6 +163,11 @@ def main():
     print(f"Controller URL: {CONTROLLER_URL}")
     print(f"Pause between types: {PAUSE_BETWEEN_TYPES}s")
     print(f"Pause between items: {PAUSE_BETWEEN_ITEMS}s")
+    
+    if list_only:
+        query_inventory(CONTROLLER_URL)
+        print("\n[--list mode] Inventory query complete. Exiting.")
+        sys.exit(0)
     print(f"\nStarting test sequence...")
     
     # Initial connectivity check
@@ -145,7 +183,7 @@ def main():
     
     # Test particles (12 second pause after)
     print(f"\n{'='*60}")
-    print(f"TESTING: PARTICLES (5 presets)")
+    print(f"TESTING: PARTICLES ({len(PARTICLES)} presets)")
     print(f"{'='*60}")
     print("Particle presets use DURATIONS ≥ 3 seconds:")
     for i, p in enumerate(PARTICLES):
