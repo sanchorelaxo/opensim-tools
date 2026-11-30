@@ -2,3 +2,8 @@ __pycache__/
 *.pyc
 *.db
 .DS_Store
+
+# Firestorm viewer bundle (190M tarball + 795M extracted tree) — vendor
+# artifact, referenced by firestorm-stl-drop docs but never committed.
+opensim-asset-creation/firestorm-stl-drop/*.tar.xz
+opensim-asset-creation/firestorm-stl-drop/Phoenix-FirestormOS-OpenSim_LEGACY-7-4-0-263340938/
