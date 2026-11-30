@@ -2,6 +2,10 @@
 
 OpenSimulator tools for asset creation, scripting, and server management.
 
+## Dragging and dropping a 3d model file (STL) into your opensimulator world in Firestorm viewer:
+
+![Dragging and dropping a 3d model file (STL) into your opensimulator world in Firestorm viewer](assets/drag-drop-stl-opensim-firestorm.gif)
+
 Two main areas:
 
 - **opensim-asset-creation** — LSL/OSSL scripts for in-world control (animations, particles, clothing, gestures, rezzing), BVH→animation batch converter, IAR builder, HTTP remote test harness
