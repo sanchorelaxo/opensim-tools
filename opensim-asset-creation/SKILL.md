@@ -36,7 +36,7 @@ See `references/particle-system-ref.md` for: valid PSYS numeric constants, unsup
 
 See `references/console-test-script.py` for a Python script to test console commands via curl session.
 
-See `references/mesh-import.md` for native mesh (llmesh) import of STL/OBJ models — binary LLSD format, signed-int16 normals, little-endian vertex blobs, ~2x-avatar scale convention, and the Flotsam cache purge/restart rule. Generic tools live in `scripts/` (`obj_to_llmesh.py`, `build_mesh_oar.py`, `load_oar.py`, `opensim_console.py`, `llmesh.py`). See `references/opensim-server-config.md` for the OpenSim-side settings (`-console=rest`, REST port, WorldView module).
+See `references/mesh-import.md` for native mesh (llmesh) import of STL/OBJ models — binary LLSD format, signed-int16 normals, little-endian vertex blobs, the u16 vertex-index limit (decimate before encode), the Blender STL->OBJ step (reset the scene first), ~2x-avatar scale convention, upside-down-orientation gotcha, IAR object-asset format, and the Flotsam cache purge/restart rule. Generic tools live in `scripts/` (`obj_to_llmesh.py`, `build_mesh_oar.py`, `build_mesh_iar.py`, `load_oar.py`, `opensim_console.py`, `llmesh.py`). See `references/opensim-server-config.md` for the OpenSim-side settings (`-console=rest`, REST port, WorldView module).
 
 ## Ariadne4j Types
 
@@ -105,14 +105,15 @@ BVH rotation mapping has NOT been validated against actual SL skeleton. For prod
 |--------|---------|
 | `obj_to_llmesh.py` | OBJ/STL -> native `llmesh` mesh asset (3.8 m default scale) |
 | `build_mesh_oar.py` | mesh asset -> single-object OAR (clones a template object) |
+| `build_mesh_iar.py` | mesh asset -> single-object IAR (clones a template object) |
 | `load_oar.py` | load + verify an OAR via the REST console |
 | `opensim_console.py` | shared REST-console client (env-var creds) |
 | `llmesh.py` | binary-LLSD / mesh serialization library |
 | `setup_opensim.sh` | idempotently apply the OpenSim server config changes |
 | `test_mesh_import.py` | hermetic test suite for the above |
 
-Same `--name` to both `obj_to_llmesh.py` and `build_mesh_oar.py` so the derived
-mesh UUID matches.
+Same `--name` to both `obj_to_llmesh.py` and `build_mesh_oar.py`/`build_mesh_iar.py`
+so the derived mesh UUID matches.
 
 ## OpenSim Version Info
 
