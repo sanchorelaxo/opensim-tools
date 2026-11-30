@@ -143,6 +143,14 @@ def main(argv=None):
                  f"<Scale><X>{s}</X><Y>{s}</Y><Z>{s}</Z></Scale>",
                  xml, count=1)
 
+    # Identity rotation. The donor prim may sit rotated in the region; cloning
+    # its <RotationOffset> bakes that tilt into the new object and flips the
+    # mesh upside down in world (the mesh itself is orientation-correct).
+    identity_rot = ("<RotationOffset><X>0</X><Y>0</Y><Z>0</Z><W>1</W>"
+                    "</RotationOffset>")
+    xml = re.sub(r"<RotationOffset>.*?</RotationOffset>", identity_rot, xml,
+                 count=1)
+
     # strip scripts + media-on-a-prim -> bare mesh prim
     xml = re.sub(r"<TaskInventory>.*?</TaskInventory>",
                  "<TaskInventory></TaskInventory>", xml, count=1)

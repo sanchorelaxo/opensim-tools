@@ -31,8 +31,9 @@ def main(argv=None):
                          "http://127.0.0.1:9000)")
     args = ap.parse_args(argv)
 
-    # load (merge)
-    out = opensim_console.run(f"load oar {args.oar}", base=args.url)
+    # load (merge).  --merge is CRITICAL: a bare `load oar` clears all
+    # existing scene objects before loading, which would wipe the region.
+    out = opensim_console.run(f"load oar --merge {args.oar}", base=args.url)
     interesting = [t for _, t in out if re.search(
         r"ARCHIVER|mesh|llmesh|error|warn|fail|Load|Restored|created|rezzed",
         t, re.I)]
